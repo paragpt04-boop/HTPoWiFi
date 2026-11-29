@@ -19,6 +19,7 @@ class _ActiveTabState extends State<ActiveTab> {
   List<ActiveSession> _sessions = [];
   Map<String, String> _passwordMap = {};
   bool _loading = true;
+  bool _refreshing = false;
   Timer? _timer;
   _SortMode _sortMode = _SortMode.username;
 
@@ -30,11 +31,13 @@ class _ActiveTabState extends State<ActiveTab> {
   }
 
   Future<void> _load() async {
+    if (_refreshing) return;
     final api = context.read<RouterProvider>().api;
     if (api == null) {
       if (mounted) setState(() => _loading = false);
       return;
     }
+    _refreshing = true;
     try {
       // Lanza ambas peticiones en paralelo sin esperar una antes que la otra
       final sessionsFuture = api.getActiveSessions();
@@ -52,6 +55,8 @@ class _ActiveTabState extends State<ActiveTab> {
       if (!mounted) return;
       setState(() => _loading = false);
       _snack(e.message, isError: true);
+    } finally {
+      _refreshing = false;
     }
   }
 

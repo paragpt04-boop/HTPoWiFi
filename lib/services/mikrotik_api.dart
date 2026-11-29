@@ -26,6 +26,8 @@ class MikroTikApi {
   final RouterConfig config;
   late final String _authHeader;
   late final http.Client _client;
+  Map<String, String>? _passwordCache;
+  DateTime? _passwordCachedAt;
 
   static const Duration _timeout = Duration(seconds: 15);
 
@@ -36,7 +38,8 @@ class MikroTikApi {
     // RouterOS usa certificado autofirmado en HTTPS: hay que aceptarlo
     // o la conexion falla siempre con el switch de HTTPS activado.
     final HttpClient io = HttpClient();
-    io.badCertificateCallback = (X509Certificate cert, String host, int port) => true;
+    io.badCertificateCallback =
+        (X509Certificate cert, String host, int port) => true;
     io.connectionTimeout = const Duration(seconds: 12);
 
     _client = IOClient(io);
@@ -137,8 +140,7 @@ class MikroTikApi {
           'Verifica la IP, que estes en la misma red y que el servicio "www" este activo\n'
           'en el router (/ip service enable www).\n($os)');
     } on HandshakeException {
-      throw MikroTikException(
-          'Fallo el handshake HTTPS con ${config.host}.\n'
+      throw MikroTikException('Fallo el handshake HTTPS con ${config.host}.\n'
           'Prueba desactivando HTTPS y usando el puerto 80.');
     } on http.ClientException catch (e) {
       throw MikroTikException('Error de red: ${e.message}');
@@ -171,6 +173,24 @@ class MikroTikApi {
       return <Map<String, dynamic>>[raw.cast<String, dynamic>()];
     }
     return <Map<String, dynamic>>[];
+  }
+
+  /// RouterOS devuelve todos los campos si falta .proplist; en routers con
+  /// miles de usuarios eso aumenta mucho el tamaño y el tiempo de respuesta.
+  Future<List<Map<String, dynamic>>> _getProjectedList(
+      String path, String fields) async {
+    try {
+      return await _getList('$path?.proplist=$fields');
+    } on MikroTikException catch (error) {
+      // Mantiene compatibilidad con versiones que rechacen la proyección.
+      if (error.statusCode != 400) rethrow;
+      return _getList(path);
+    }
+  }
+
+  void _invalidatePasswordCache() {
+    _passwordCache = null;
+    _passwordCachedAt = null;
   }
 
   // ─── Conexion ─────────────────────────────────────────────
@@ -208,12 +228,17 @@ class MikroTikApi {
 
   // ─── Usuarios Hotspot ─────────────────────────────────────
   Future<List<HotspotUser>> getUsers() async {
-    final List<Map<String, dynamic>> data = await _getList('/ip/hotspot/user');
-    return data.map((Map<String, dynamic> j) => HotspotUser.fromJson(j)).toList();
+    final List<Map<String, dynamic>> data = await _getProjectedList(
+        '/ip/hotspot/user',
+        '.id,name,password,server,profile,limit-uptime,uptime,comment,disabled,bytes-in,bytes-out,mac-address');
+    return data
+        .map((Map<String, dynamic> j) => HotspotUser.fromJson(j))
+        .toList();
   }
 
   Future<Set<String>> getUserNames() async {
-    final List<Map<String, dynamic>> data = await _getList('/ip/hotspot/user');
+    final List<Map<String, dynamic>> data =
+        await _getProjectedList('/ip/hotspot/user', 'name');
     return data
         .map((Map<String, dynamic> j) => (j['name'] ?? '').toString())
         .where((String n) => n.isNotEmpty)
@@ -222,14 +247,17 @@ class MikroTikApi {
 
   Future<void> addUser(HotspotUser user) async {
     await _send('PUT', '/ip/hotspot/user', body: user.toJson());
+    _invalidatePasswordCache();
   }
 
   Future<void> updateUser(String id, Map<String, dynamic> data) async {
     await _send('PATCH', '/ip/hotspot/user/${_encodeId(id)}', body: data);
+    _invalidatePasswordCache();
   }
 
   Future<void> deleteUser(String id) async {
     await _send('DELETE', '/ip/hotspot/user/${_encodeId(id)}');
+    _invalidatePasswordCache();
   }
 
   /// Reinicia el tiempo consumido (y el tráfico) del usuario con el comando
@@ -243,7 +271,7 @@ class MikroTikApi {
       await _send('POST', '/ip/hotspot/user/reset-counters',
           body: <String, dynamic>{'.id': id});
     }
-    if (user != null && user.hasExpTag) {
+    if (user != null && (user.hasExpTag || user.hasFirstTag)) {
       await updateUser(id, <String, dynamic>{'comment': user.cleanComment});
     }
   }
@@ -262,6 +290,80 @@ class MikroTikApi {
 
   // ─── Registro de expiración ───────────────────────────────
   static const String expiryScheduler = 'htpowifi-expiry';
+  static const String firstUseScheduler = 'htpowifi-first-use';
+
+  /// Registro independiente del primer uso. Solo añade o quita [ACC:...]
+  /// cuando cambia el contador; no modifica perfiles ni el lector REST.
+  static const String _firstUseScript = r'''
+:local now ([/system clock get date] . " " . [/system clock get time])
+:foreach u in=[/ip hotspot user find] do={
+  :local up [/ip hotspot user get $u uptime]
+  :local c [/ip hotspot user get $u comment]
+  :if ([:typeof $c] != "str") do={ :set c "" }
+  :local p [:find $c "[ACC:"]
+  :if ($up > 0s) do={
+    :if ([:typeof $p] = "nil") do={
+      :if ([:len $c] > 0) do={ :set c ($c . " ") }
+      /ip hotspot user set $u comment=($c . "[ACC:" . $now . "]")
+    }
+  } else={
+    :if ([:typeof $p] != "nil") do={
+      :local e [:find $c "]" $p]
+      :local a [:pick $c 0 $p]
+      :local b ""
+      :if ([:typeof $e] != "nil") do={ :set b [:pick $c ($e + 1) [:len $c]] }
+      :if ([:len $a] > 0) do={
+        :if ([:pick $a ([:len $a] - 1)] = " ") do={ :set a [:pick $a 0 ([:len $a] - 1)] }
+      }
+      /ip hotspot user set $u comment=($a . $b)
+    }
+  }
+}
+''';
+
+  Future<bool> isFirstUseTrackerInstalled() async {
+    final List<Map<String, dynamic>> list = await _getList('/system/scheduler');
+    return list.any((Map<String, dynamic> s) =>
+        s['name'] == firstUseScheduler && s['disabled'] != 'true');
+  }
+
+  /// Los usuarios usados antes de activar el registro no se cobran de nuevo.
+  Future<void> installFirstUseTracker() async {
+    final DateTime? clock = await getRouterClock();
+    if (clock == null || clock.year < 2020) {
+      throw MikroTikException(
+          'El reloj del router no tiene la fecha correcta. Configura NTP antes '
+          'de activar Contabilidad.');
+    }
+    final List<HotspotUser> users = await getUsers();
+    for (final HotspotUser user in users) {
+      if (user.id == null || user.isUnused || user.hasFirstTag) continue;
+      await updateUser(user.id!, <String, dynamic>{
+        'comment': user.commentWithFirstTag('?'),
+      });
+    }
+    final List<Map<String, dynamic>> schedulers =
+        await _getList('/system/scheduler');
+    Map<String, dynamic>? existing;
+    for (final Map<String, dynamic> scheduler in schedulers) {
+      if (scheduler['name'] == firstUseScheduler) existing = scheduler;
+    }
+    final Map<String, dynamic> body = <String, dynamic>{
+      'interval': '1m',
+      'on-event': _firstUseScript,
+      'policy': 'read,write,test',
+      'disabled': 'false',
+      'comment': 'HTPoWiFi - registra el primer uso de tarjetas hotspot',
+    };
+    if (existing != null && existing['.id'] != null) {
+      await _send(
+          'PATCH', '/system/scheduler/${_encodeId(existing['.id'].toString())}',
+          body: body);
+    } else {
+      await _send('PUT', '/system/scheduler',
+          body: <String, dynamic>{'name': firstUseScheduler, ...body});
+    }
+  }
 
   /// Script que corre cada minuto en el router. Cuando un usuario llega a su
   /// limit-uptime escribe "[EXP:fecha hora]" en el comentario; si después se
@@ -314,15 +416,16 @@ class MikroTikApi {
       'on-event': _expiryScript,
       'policy': 'read,write,test',
       'disabled': 'false',
-      'comment': 'HTPoWiFi - registra la hora de expiracion de usuarios hotspot',
+      'comment':
+          'HTPoWiFi - registra la hora de expiracion de usuarios hotspot',
     };
     Map<String, dynamic>? existing;
     for (final Map<String, dynamic> s in list) {
       if (s['name'] == expiryScheduler) existing = s;
     }
     if (existing != null && existing['.id'] != null) {
-      await _send('PATCH',
-          '/system/scheduler/${_encodeId(existing['.id'].toString())}',
+      await _send(
+          'PATCH', '/system/scheduler/${_encodeId(existing['.id'].toString())}',
           body: body);
     } else {
       await _send('PUT', '/system/scheduler',
@@ -340,7 +443,8 @@ class MikroTikApi {
       if (u.id == null || !u.isExpired || u.hasExpTag) continue;
       final DateTime? t = logTimes[u.name];
       final String value = t == null ? '?' : _rosStamp(t);
-      await updateUser(u.id!, <String, dynamic>{'comment': u.commentWithTag(value)});
+      await updateUser(
+          u.id!, <String, dynamic>{'comment': u.commentWithTag(value)});
       count++;
     }
     return count;
@@ -367,7 +471,7 @@ class MikroTikApi {
     final Map<String, DateTime> result = <String, DateTime>{};
     List<Map<String, dynamic>> logs;
     try {
-      logs = await _getList('/log');
+      logs = await _getProjectedList('/log', 'time,message');
     } catch (_) {
       return result;
     }
@@ -429,8 +533,9 @@ class MikroTikApi {
 
   // ─── Sesiones Activas ─────────────────────────────────────
   Future<List<ActiveSession>> getActiveSessions() async {
-    final List<Map<String, dynamic>> data =
-        await _getList('/ip/hotspot/active');
+    final List<Map<String, dynamic>> data = await _getProjectedList(
+        '/ip/hotspot/active',
+        '.id,user,address,mac-address,uptime,server,bytes-in,bytes-out');
     return data
         .map((Map<String, dynamic> j) => ActiveSession.fromJson(j))
         .toList();
@@ -466,13 +571,22 @@ class MikroTikApi {
 
   /// Mapa username → password para mostrar en sesiones activas
   Future<Map<String, String>> getUserPasswordMap() async {
-    final List<Map<String, dynamic>> list = await _getList('/ip/hotspot/user');
+    final cached = _passwordCache;
+    final savedAt = _passwordCachedAt;
+    if (cached != null && savedAt != null &&
+        DateTime.now().difference(savedAt) < const Duration(minutes: 1)) {
+      return cached;
+    }
+    final List<Map<String, dynamic>> list = await _getProjectedList(
+        '/ip/hotspot/user', 'name,password');
     final Map<String, String> map = <String, String>{};
     for (final Map<String, dynamic> u in list) {
       final String name = (u['name'] ?? '').toString();
       final String pass = (u['password'] ?? '').toString();
       if (name.isNotEmpty) map[name] = pass;
     }
+    _passwordCache = map;
+    _passwordCachedAt = DateTime.now();
     return map;
   }
 
