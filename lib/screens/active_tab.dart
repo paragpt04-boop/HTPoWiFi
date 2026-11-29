@@ -19,6 +19,7 @@ class _ActiveTabState extends State<ActiveTab> {
   List<ActiveSession> _sessions = [];
   Map<String, String> _passwordMap = {};
   bool _loading = true;
+  bool _refreshing = false;
   Timer? _timer;
   _SortMode _sortMode = _SortMode.username;
 
@@ -30,11 +31,13 @@ class _ActiveTabState extends State<ActiveTab> {
   }
 
   Future<void> _load() async {
+    if (_refreshing) return;
     final api = context.read<RouterProvider>().api;
     if (api == null) {
       if (mounted) setState(() => _loading = false);
       return;
     }
+    _refreshing = true;
     try {
       // Lanza ambas peticiones en paralelo sin esperar una antes que la otra
       final sessionsFuture = api.getActiveSessions();
@@ -52,6 +55,8 @@ class _ActiveTabState extends State<ActiveTab> {
       if (!mounted) return;
       setState(() => _loading = false);
       _snack(e.message, isError: true);
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -186,8 +191,9 @@ class _ActiveTabState extends State<ActiveTab> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppTheme.success.withOpacity(0.15),
+                  color: AppTheme.success.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppTheme.success.withOpacity(0.3)),
                 ),
                 child: Row(
                   children: [
@@ -329,11 +335,7 @@ class _SessionCard extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.divider, width: 0.5),
-      ),
+      decoration: AppTheme.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -346,6 +348,7 @@ class _SessionCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: AppTheme.success.withOpacity(0.15),
                   borderRadius: BorderRadius.circular(12),
+                  boxShadow: AppTheme.glow(AppTheme.success, opacity: 0.15),
                 ),
                 child: const Icon(Icons.person,
                     color: AppTheme.success, size: 24),

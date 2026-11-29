@@ -1,11 +1,13 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import '../models/hotspot_user.dart';
 import '../providers/router_provider.dart';
 import '../services/mikrotik_api.dart';
+import '../services/card_pdf.dart';
 import '../utils/app_theme.dart';
 
 class CardsTab extends StatefulWidget {
@@ -20,6 +22,9 @@ class _CardsTabState extends State<CardsTab> {
   String _selectedTime = '1h';
   String _prefix = 'wifi';
   bool _generating = false;
+  bool _exporting = false;
+  int _createdCount = 0;
+  int _targetCount = 0;
   List<_CardData> _generated = [];
 
   final _times = {
@@ -36,8 +41,8 @@ class _CardsTabState extends State<CardsTab> {
 
   Future<void> _generate() async {
     final qty = int.tryParse(_quantityCtl.text) ?? 0;
-    if (qty <= 0 || qty > 100) {
-      _showSnack('Cantidad entre 1 y 100', isError: true);
+    if (qty <= 0 || qty > 500) {
+      _showSnack('Cantidad entre 1 y 500', isError: true);
       return;
     }
 
@@ -47,8 +52,16 @@ class _CardsTabState extends State<CardsTab> {
       _showSnack('Sin conexion al router', isError: true);
       return;
     }
+    final profile = prov.selectedProfile;
+    final server = prov.selectedServer;
+    final time = _selectedTime;
+    final prefix = _prefix;
 
-    setState(() => _generating = true);
+    setState(() {
+      _generating = true;
+      _createdCount = 0;
+      _targetCount = qty;
+    });
 
     final cards = <_CardData>[];
     final rng = Random();
@@ -67,7 +80,7 @@ class _CardsTabState extends State<CardsTab> {
     for (int i = 0; i < qty; i++) {
       String name = '';
       for (int attempt = 0; attempt < 50; attempt++) {
-        final candidate = '$_prefix${rng.nextInt(900000) + 100000}';
+        final candidate = '$prefix${rng.nextInt(900000) + 100000}';
         if (!taken.contains(candidate)) {
           name = candidate;
           break;
@@ -83,14 +96,18 @@ class _CardsTabState extends State<CardsTab> {
       final user = HotspotUser(
         name: name,
         password: pass,
-        server: prov.selectedServer,
-        profile: prov.selectedProfile,
-        limitUptime: _selectedTime,
+        server: server,
+        profile: profile,
+        limitUptime: time,
       );
 
       try {
         await api.addUser(user);
-        cards.add(_CardData(name: name, password: pass, time: _selectedTime));
+        cards.add(_CardData(name: name, password: pass,
+            time: time, profile: profile));
+        if (mounted && (cards.length % 10 == 0 || cards.length == qty)) {
+          setState(() => _createdCount = cards.length);
+        }
       } on MikroTikException catch (e) {
         firstError ??= e.message;
         break;
@@ -119,6 +136,23 @@ class _CardsTabState extends State<CardsTab> {
     _showSnack('Copiado al portapapeles');
   }
 
+  Future<void> _exportPdf() async {
+    if (_generated.isEmpty || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final cards = _generated.map((card) => PrintableCard(
+          card.name, card.password, card.time, card.profile)).toList();
+      final bytes = await compute(buildCardPdf, cards);
+      await Printing.sharePdf(
+          bytes: bytes,
+          filename: 'tarjetas-htpowifi-${DateTime.now().millisecondsSinceEpoch}.pdf');
+    } catch (error) {
+      if (mounted) _showSnack('No se pudo exportar el PDF: $error', isError: true);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   void _showSnack(String msg, {bool isError = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg),
@@ -129,17 +163,11 @@ class _CardsTabState extends State<CardsTab> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
+    final sections = <Widget>[
         // Generator card
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppTheme.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppTheme.divider, width: 0.5),
-          ),
+          decoration: AppTheme.cardDecoration(highlighted: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -178,6 +206,7 @@ class _CardsTabState extends State<CardsTab> {
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
                         labelText: 'Cantidad',
+                        helperText: 'Máximo 500 por lote',
                         prefixIcon: Icon(Icons.numbers,
                             color: AppTheme.textSecondary),
                       ),
@@ -273,7 +302,9 @@ class _CardsTabState extends State<CardsTab> {
                             strokeWidth: 2, color: Colors.black))
                     : const Icon(Icons.auto_awesome),
                 label: Text(
-                    _generating ? 'Generando...' : 'Generar Tarjetas'),
+                    _generating
+                        ? 'Generando $_createdCount/$_targetCount...'
+                        : 'Generar Tarjetas'),
               ),
             ],
           ),
@@ -298,12 +329,24 @@ class _CardsTabState extends State<CardsTab> {
             ],
           ),
           const SizedBox(height: 8),
-          ...List.generate(
-            _generated.length,
-            (i) => _CardTile(card: _generated[i], index: i + 1),
+          OutlinedButton.icon(
+            onPressed: _exporting ? null : _exportPdf,
+            icon: _exporting
+                ? const SizedBox(width: 16, height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.picture_as_pdf),
+            label: Text(_exporting ? 'Preparando PDF...' : 'Exportar PDF'),
           ),
+          const SizedBox(height: 8),
         ],
-      ],
+      ];
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: sections.length + _generated.length,
+      itemBuilder: (context, index) => index < sections.length
+          ? sections[index]
+          : _CardTile(card: _generated[index - sections.length],
+              index: index - sections.length + 1),
     );
   }
 
@@ -318,7 +361,9 @@ class _CardData {
   final String name;
   final String password;
   final String time;
-  _CardData({required this.name, required this.password, required this.time});
+  final String profile;
+  _CardData({required this.name, required this.password,
+    required this.time, required this.profile});
 }
 
 class _CardTile extends StatelessWidget {
@@ -327,47 +372,6 @@ class _CardTile extends StatelessWidget {
 
   const _CardTile({required this.card, required this.index});
 
-  void _showQr(BuildContext context) {
-    final String data = 'Usuario: ${card.name}\nClave: ${card.password}';
-    showDialog<void>(
-      context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: Text('QR de ${card.name}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(12),
-              child: QrImageView(
-                data: data,
-                version: QrVersions.auto,
-                size: 220,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 12),
-            SelectableText('Usuario: ${card.name}\nClave: ${card.password}',
-                textAlign: TextAlign.center),
-          ],
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: data));
-              Navigator.pop(dialogContext);
-            },
-            child: const Text('Copiar datos'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cerrar'),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -375,8 +379,8 @@ class _CardTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: AppTheme.card,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.divider, width: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.divider, width: 0.6),
       ),
       child: Row(
         children: [
@@ -410,11 +414,6 @@ class _CardTile extends StatelessWidget {
                         color: AppTheme.textSecondary, fontSize: 12)),
               ],
             ),
-          ),
-          IconButton(
-            tooltip: 'Ver código QR',
-            icon: const Icon(Icons.qr_code, color: AppTheme.primary, size: 22),
-            onPressed: () => _showQr(context),
           ),
           IconButton(
             icon: const Icon(Icons.copy, color: AppTheme.textSecondary, size: 18),
