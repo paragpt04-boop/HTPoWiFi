@@ -25,6 +25,7 @@ class ApReading {
 class ApMonitor {
   static const String _ifDescr = '1.3.6.1.2.1.2.2.1.2';
   static const String _ifSpeed = '1.3.6.1.2.1.2.2.1.5';
+  static const String _ifHighSpeed = '1.3.6.1.2.1.31.1.1.1.15';
   static const String _ifIn = '1.3.6.1.2.1.2.2.1.10';
   static const String _ifOut = '1.3.6.1.2.1.2.2.1.16';
 
@@ -72,9 +73,20 @@ class ApMonitor {
   Future<ApReading> reading(
       String ip, String community, ApInterface interface) =>
       _withSession(ip, community, (Snmp session) async {
-        final int speed = await _number(session, '$_ifSpeed.${interface.index}');
+        int speed = 0;
+        try {
+          speed = await _number(session, '$_ifSpeed.${interface.index}');
+        } catch (_) {
+          // Algunos equipos solo implementan ifHighSpeed.
+        }
         if (speed <= 0) {
-          throw StateError('El equipo no informa la capacidad de ${interface.name}.');
+          try {
+            speed = await _number(
+                    session, '$_ifHighSpeed.${interface.index}') *
+                1000000;
+          } catch (_) {
+            // La falta de capacidad no impide leer el tráfico real.
+          }
         }
         final int inStart = await _number(session, '$_ifIn.${interface.index}');
         final int outStart = await _number(session, '$_ifOut.${interface.index}');
@@ -89,6 +101,6 @@ class ApMonitor {
           return delta * 8 / seconds / 1000000;
         }
         return ApReading(interface.name, mbps(inStart, inEnd),
-            mbps(outStart, outEnd), speed / 1000000);
+            mbps(outStart, outEnd), speed > 0 ? speed / 1000000 : 0);
       });
 }
