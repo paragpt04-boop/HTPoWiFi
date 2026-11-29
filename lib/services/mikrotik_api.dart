@@ -26,6 +26,8 @@ class MikroTikApi {
   final RouterConfig config;
   late final String _authHeader;
   late final http.Client _client;
+  Map<String, String>? _passwordCache;
+  DateTime? _passwordCachedAt;
 
   static const Duration _timeout = Duration(seconds: 15);
 
@@ -173,6 +175,24 @@ class MikroTikApi {
     return <Map<String, dynamic>>[];
   }
 
+  /// RouterOS devuelve todos los campos si falta .proplist; en routers con
+  /// miles de usuarios eso aumenta mucho el tamaño y el tiempo de respuesta.
+  Future<List<Map<String, dynamic>>> _getProjectedList(
+      String path, String fields) async {
+    try {
+      return await _getList('$path?.proplist=$fields');
+    } on MikroTikException catch (error) {
+      // Mantiene compatibilidad con versiones que rechacen la proyección.
+      if (error.statusCode != 400) rethrow;
+      return _getList(path);
+    }
+  }
+
+  void _invalidatePasswordCache() {
+    _passwordCache = null;
+    _passwordCachedAt = null;
+  }
+
   // ─── Conexion ─────────────────────────────────────────────
   /// Lanza MikroTikException con el motivo exacto si falla.
   Future<void> testConnection() async {
@@ -208,14 +228,17 @@ class MikroTikApi {
 
   // ─── Usuarios Hotspot ─────────────────────────────────────
   Future<List<HotspotUser>> getUsers() async {
-    final List<Map<String, dynamic>> data = await _getList('/ip/hotspot/user');
+    final List<Map<String, dynamic>> data = await _getProjectedList(
+        '/ip/hotspot/user',
+        '.id,name,password,server,profile,limit-uptime,uptime,comment,disabled,bytes-in,bytes-out,mac-address');
     return data
         .map((Map<String, dynamic> j) => HotspotUser.fromJson(j))
         .toList();
   }
 
   Future<Set<String>> getUserNames() async {
-    final List<Map<String, dynamic>> data = await _getList('/ip/hotspot/user');
+    final List<Map<String, dynamic>> data =
+        await _getProjectedList('/ip/hotspot/user', 'name');
     return data
         .map((Map<String, dynamic> j) => (j['name'] ?? '').toString())
         .where((String n) => n.isNotEmpty)
@@ -224,14 +247,17 @@ class MikroTikApi {
 
   Future<void> addUser(HotspotUser user) async {
     await _send('PUT', '/ip/hotspot/user', body: user.toJson());
+    _invalidatePasswordCache();
   }
 
   Future<void> updateUser(String id, Map<String, dynamic> data) async {
     await _send('PATCH', '/ip/hotspot/user/${_encodeId(id)}', body: data);
+    _invalidatePasswordCache();
   }
 
   Future<void> deleteUser(String id) async {
     await _send('DELETE', '/ip/hotspot/user/${_encodeId(id)}');
+    _invalidatePasswordCache();
   }
 
   /// Reinicia el tiempo consumido (y el tráfico) del usuario con el comando
@@ -445,7 +471,7 @@ class MikroTikApi {
     final Map<String, DateTime> result = <String, DateTime>{};
     List<Map<String, dynamic>> logs;
     try {
-      logs = await _getList('/log');
+      logs = await _getProjectedList('/log', 'time,message');
     } catch (_) {
       return result;
     }
@@ -507,8 +533,9 @@ class MikroTikApi {
 
   // ─── Sesiones Activas ─────────────────────────────────────
   Future<List<ActiveSession>> getActiveSessions() async {
-    final List<Map<String, dynamic>> data =
-        await _getList('/ip/hotspot/active');
+    final List<Map<String, dynamic>> data = await _getProjectedList(
+        '/ip/hotspot/active',
+        '.id,user,address,mac-address,uptime,server,bytes-in,bytes-out');
     return data
         .map((Map<String, dynamic> j) => ActiveSession.fromJson(j))
         .toList();
@@ -544,13 +571,22 @@ class MikroTikApi {
 
   /// Mapa username → password para mostrar en sesiones activas
   Future<Map<String, String>> getUserPasswordMap() async {
-    final List<Map<String, dynamic>> list = await _getList('/ip/hotspot/user');
+    final cached = _passwordCache;
+    final savedAt = _passwordCachedAt;
+    if (cached != null && savedAt != null &&
+        DateTime.now().difference(savedAt) < const Duration(minutes: 1)) {
+      return cached;
+    }
+    final List<Map<String, dynamic>> list = await _getProjectedList(
+        '/ip/hotspot/user', 'name,password');
     final Map<String, String> map = <String, String>{};
     for (final Map<String, dynamic> u in list) {
       final String name = (u['name'] ?? '').toString();
       final String pass = (u['password'] ?? '').toString();
       if (name.isNotEmpty) map[name] = pass;
     }
+    _passwordCache = map;
+    _passwordCachedAt = DateTime.now();
     return map;
   }
 

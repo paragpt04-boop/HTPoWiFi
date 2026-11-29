@@ -13,4 +13,11 @@ void main() {
     await expectLater(ApMonitor().interfaces('equipo', 'public'),
         throwsFormatException);
   });
+
+  test('CPE210 y CPE220 tienen referencia Ethernet de 100 Mb/s', () {
+    expect(ethernetReferenceMbps('CPE 210 Canal', 'eth0'), 100);
+    expect(ethernetReferenceMbps('CPE 220 Posoblanco', 'eth0'), 100);
+    expect(ethernetReferenceMbps('Omada EAP 610', 'eth0'), isNull);
+    expect(ethernetReferenceMbps('CPE 210 Canal', 'wifi0'), isNull);
+  });
 }

@@ -37,18 +37,18 @@ class PrintableCard {
   }
 }
 
-/// Una hoja A4 contiene 15 tarjetas con QR suficientemente grande para leer.
+/// Mantiene el formato de tarjetas recortables: 50 por página A4.
 Future<Uint8List> buildCardPdf(List<PrintableCard> cards) async {
   final document = pw.Document(compress: true);
-  for (int start = 0; start < cards.length; start += 15) {
-    final end = (start + 15).clamp(0, cards.length);
+  for (int start = 0; start < cards.length; start += 50) {
+    final end = (start + 50).clamp(0, cards.length);
     final pageCards = cards.sublist(start, end);
     document.addPage(pw.Page(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(16),
-      build: (_) => pw.Column(children: List<pw.Widget>.generate(5, (row) {
+      margin: const pw.EdgeInsets.all(8),
+      build: (_) => pw.Column(children: List<pw.Widget>.generate(17, (row) {
         return pw.SizedBox(
-          height: 160,
+          height: (PdfPageFormat.a4.height - 16) / 17,
           child: pw.Row(children: List<pw.Widget>.generate(3, (column) {
             final index = row * 3 + column;
             return pw.Expanded(child: index < pageCards.length
@@ -66,33 +66,24 @@ pw.Widget _card(PrintableCard card, int number) {
   final place = placeForCard(card.name);
   final placeName = place == AccountingPlace.unclassified ? '' : place.label;
   return pw.Container(
-    margin: const pw.EdgeInsets.all(2),
-    padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+    margin: const pw.EdgeInsets.all(1),
+    padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
     decoration: pw.BoxDecoration(border: pw.Border.all(
       color: PdfColors.grey500, width: .5)),
     child: pw.Column(children: <pw.Widget>[
       pw.Row(children: <pw.Widget>[
-        pw.Text('#$number', style: pw.TextStyle(fontSize: 7)),
+        pw.Text('#$number', style: const pw.TextStyle(fontSize: 6)),
         pw.Expanded(child: pw.Text(card.title,
             textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold))),
+            style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
       ]),
       if (placeName.isNotEmpty) pw.Text(placeName,
-          style: const pw.TextStyle(fontSize: 7)),
-      pw.Spacer(),
+          style: const pw.TextStyle(fontSize: 5)),
       pw.Text(card.name, textAlign: pw.TextAlign.center,
-          style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+          style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
       pw.Text('Clave: ${card.password}',
-          style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
-      pw.SizedBox(height: 4),
-      pw.BarcodeWidget(
-        barcode: pw.Barcode.qrCode(),
-        data: 'Usuario: ${card.name}\nClave: ${card.password}',
-        width: 58, height: 58,
-        drawText: false,
-      ),
-      pw.Spacer(),
-      pw.Text(card.duration, style: const pw.TextStyle(fontSize: 7)),
+          style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+      pw.Text(card.duration, style: const pw.TextStyle(fontSize: 6)),
     ]),
   );
 }

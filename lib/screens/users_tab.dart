@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import '../models/hotspot_user.dart';
 import '../providers/router_provider.dart';
 import '../providers/accounting_provider.dart';
@@ -86,21 +85,13 @@ class _UsersTabState extends State<UsersTab> {
       return;
     }
     try {
+      final Future<DateTime?> clockFuture =
+          api.getRouterClock().catchError((Object _) => null);
+      final Future<bool?> trackerFuture = api.isExpiryTrackerInstalled()
+          .then<bool?>((value) => value).catchError((Object _) => null);
       final List<HotspotUser> users = await api.getUsers();
-
-      DateTime? clock;
-      try {
-        clock = await api.getRouterClock();
-      } catch (_) {
-        clock = null;
-      }
-
-      bool? tracker;
-      try {
-        tracker = await api.isExpiryTrackerInstalled();
-      } catch (_) {
-        tracker = null;
-      }
+      final DateTime? clock = await clockFuture;
+      final bool? tracker = await trackerFuture;
 
       // Solo se lee el log si hay expirados sin hora exacta registrada
       Map<String, DateTime> logTimes = <String, DateTime>{};
@@ -576,35 +567,6 @@ class _UsersTabState extends State<UsersTab> {
                 onCopy: u.password.isEmpty
                     ? null
                     : () => _copy(u.password, 'Contraseña')),
-            OutlinedButton.icon(
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (BuildContext dialog) => AlertDialog(
-                  title: Text('QR de ${u.name}'),
-                  content: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
-                    Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.all(12),
-                      child: QrImageView(
-                        data: 'Usuario: ${u.name}\nClave: ${u.password}',
-                        version: QrVersions.auto,
-                        size: 220,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    SelectableText('Usuario: ${u.name}\nClave: ${u.password}',
-                        textAlign: TextAlign.center),
-                  ]),
-                  actions: <Widget>[
-                    TextButton(onPressed: () => Navigator.pop(dialog),
-                        child: const Text('Cerrar')),
-                  ],
-                ),
-              ),
-              icon: const Icon(Icons.qr_code),
-              label: const Text('Ver código QR'),
-            ),
             _detailRow(
                 'Tiempo comprado',
                 u.hasLimit

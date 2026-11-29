@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:htpowifi/services/card_pdf.dart';
 
@@ -8,6 +10,8 @@ void main() {
     final bytes = await buildCardPdf(cards);
     expect(bytes.length, greaterThan(10000));
     expect(bytes.take(4).toList(), <int>[37, 80, 68, 70]); // %PDF
+    expect(RegExp(r'/Type\s*/Page\b').allMatches(latin1.decode(bytes)).length,
+        10); // 500 tarjetas, 50 por página
   });
 
   test('el título depende del perfil elegido', () {

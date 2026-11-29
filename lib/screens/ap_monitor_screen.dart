@@ -226,8 +226,9 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
             icon: const Icon(Icons.add), label: const Text('Añadir equipo')),
         )),
         body: ListView(padding: const EdgeInsets.all(16), children: <Widget>[
-          const Text('Lectura directa por SNMP. Activa SNMP de solo lectura en cada TP-Link. '
-              'La barra indica el uso del enlace informado por el equipo; no mide interferencia Wi-Fi.'),
+          const Text('Tráfico leído por SNMP. La barra compara ese tráfico con la velocidad '
+              'informada por el equipo o con el máximo físico conocido del puerto. '
+              'No mide interferencia Wi-Fi.'),
           if (_busy) const LinearProgressIndicator(),
           const SizedBox(height: 12),
           if (_devices.isEmpty) const Text('Añade la IP de tu primer equipo Wi-Fi.'),
@@ -240,8 +241,15 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
     final DateTime? lastRead = _lastRead[device.ip];
     final String? error = _errors[device.ip];
     final List<ApInterface> interfaces = _interfaces[device.ip] ?? <ApInterface>[];
-    final bool hasCapacity = reading != null && reading.capacityMbps > 0;
-    final double fraction = reading?.fraction ?? 0;
+    final bool reportedCapacity = reading != null && reading.capacityMbps > 0;
+    final double? referenceCapacity = reading == null || reportedCapacity
+        ? null : ethernetReferenceMbps(device.name, reading.interfaceName);
+    final double capacity = reportedCapacity
+        ? reading.capacityMbps : referenceCapacity ?? 0;
+    final bool hasCapacity = reading != null && capacity > 0;
+    final double fraction = !hasCapacity ? 0 :
+        (reading.downMbps > reading.upMbps
+            ? reading.downMbps : reading.upMbps) / capacity;
     final Color color = !hasCapacity ? AppTheme.textSecondary
         : fraction >= .85 ? AppTheme.error
         : fraction >= .60 ? AppTheme.warning : AppTheme.success;
@@ -256,7 +264,8 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
         ]),
         if (reading != null) ...<Widget>[
           if (hasCapacity) ...<Widget>[
-            Text('Uso del enlace: ${(fraction * 100).toStringAsFixed(1)} %',
+            Text('${reportedCapacity ? 'Uso del enlace' : 'Tráfico / máximo del puerto'}: '
+                '${(fraction * 100).toStringAsFixed(1)} %',
                 style: TextStyle(color: color)),
             const SizedBox(height: 6),
             LinearProgressIndicator(
@@ -267,11 +276,11 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
             ),
             const SizedBox(height: 7),
           ] else
-            const Text('Capacidad no informada: porcentaje no disponible',
+            const Text('SNMP no informa la velocidad de esta interfaz',
                 style: TextStyle(color: AppTheme.textSecondary)),
           Text('Entrada ${reading.downMbps.toStringAsFixed(2)} Mb/s · '
               'Salida ${reading.upMbps.toStringAsFixed(2)} Mb/s'
-              '${hasCapacity ? ' · Capacidad ${reading.capacityMbps.toStringAsFixed(0)} Mb/s' : ''}'),
+              '${hasCapacity ? ' · ${reportedCapacity ? 'Capacidad SNMP' : 'Máximo físico'} ${capacity.toStringAsFixed(0)} Mb/s' : ''}'),
         ] else Text(_errors[device.ip] ?? 'Esperando lectura del equipo',
             style: const TextStyle(color: AppTheme.textSecondary)),
         if (lastRead != null) Padding(

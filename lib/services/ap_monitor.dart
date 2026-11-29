@@ -22,6 +22,17 @@ class ApReading {
       : (downMbps > upMbps ? downMbps : upMbps) / capacityMbps;
 }
 
+/// Máximo físico del puerto Ethernet documentado por TP-Link para estos CPE.
+/// No representa la velocidad negociada ni la capacidad del radio Wi-Fi.
+double? ethernetReferenceMbps(String deviceName, String interfaceName) {
+  final normalized = deviceName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  if (interfaceName.toLowerCase().startsWith('eth') &&
+      (normalized.contains('cpe210') || normalized.contains('cpe220'))) {
+    return 100;
+  }
+  return null;
+}
+
 class ApMonitor {
   static const String _ifDescr = '1.3.6.1.2.1.2.2.1.2';
   static const String _ifSpeed = '1.3.6.1.2.1.2.2.1.5';
