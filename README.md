@@ -4,7 +4,7 @@
 
 Cada tarjeta recién generada muestra un botón QR con su usuario y contraseña. El mismo QR se puede abrir luego desde el detalle del usuario. En **Usuarios**, el botón **Seleccionar** permite marcar tarjetas antiguas, seleccionar todas las visibles tras una búsqueda y eliminarlas con confirmación.
 
-Desde el Dashboard, **Ver equipos Wi-Fi por IP** permite guardar varios puntos de acceso. Para leerlos, activa SNMP v1/v2c de solo lectura en cada equipo y escribe su comunidad de lectura en la app. La pantalla muestra el tráfico de la interfaz elegida y una barra de uso: verde por debajo del 60 %, naranja del 60 al 84 % y roja desde el 85 %. La barra compara el tráfico observado con la velocidad de enlace que declara el equipo; no mide interferencia ni congestión radioeléctrica. Si el modelo no ofrece SNMP o no declara la velocidad, se indica que faltan datos.
+Desde el Dashboard, **Ver equipos Wi-Fi por IP** permite guardar varios puntos de acceso. Para leerlos, activa SNMP v1/v2c de solo lectura en cada equipo y escribe su comunidad de lectura en la app. La pantalla muestra el tráfico de la interfaz elegida y una barra de uso: verde por debajo del 60 %, naranja del 60 al 84 % y roja desde el 85 %. La barra compara el tráfico observado con la velocidad de enlace que declara el equipo; no mide interferencia ni congestión radioeléctrica. Si el modelo no declara la velocidad, se muestran los Mb/s medidos pero no un porcentaje ni una barra de saturación.
 
 Gestor de Hotspot MikroTik para Android. Administra usuarios, sesiones activas y tarjetas prepago del Hotspot de tu RouterOS v7 desde el celular.
 

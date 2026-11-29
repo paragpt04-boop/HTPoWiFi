@@ -197,8 +197,9 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
   Widget _card(_ApDevice device) {
     final ApReading? reading = _readings[device.ip];
     final List<ApInterface> interfaces = _interfaces[device.ip] ?? <ApInterface>[];
+    final bool hasCapacity = reading != null && reading.capacityMbps > 0;
     final double fraction = reading?.fraction ?? 0;
-    final Color color = reading == null ? AppTheme.textSecondary
+    final Color color = !hasCapacity ? AppTheme.textSecondary
         : fraction >= .85 ? AppTheme.error
         : fraction >= .60 ? AppTheme.warning : AppTheme.success;
     return Card(child: Padding(
@@ -211,15 +212,23 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
               icon: const Icon(Icons.delete_outline)),
         ]),
         if (reading != null) ...<Widget>[
-          Text('Uso del enlace: ${(fraction * 100).toStringAsFixed(1)} %',
-              style: TextStyle(color: color)),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(value: fraction.clamp(0, 1).toDouble(),
-              color: color, minHeight: 10),
-          const SizedBox(height: 7),
+          if (hasCapacity) ...<Widget>[
+            Text('Uso del enlace: ${(fraction * 100).toStringAsFixed(1)} %',
+                style: TextStyle(color: color)),
+            const SizedBox(height: 6),
+            LinearProgressIndicator(
+              value: fraction.clamp(0, 1).toDouble(),
+              color: color,
+              backgroundColor: AppTheme.divider,
+              minHeight: 10,
+            ),
+            const SizedBox(height: 7),
+          ] else
+            const Text('Capacidad no informada: porcentaje no disponible',
+                style: TextStyle(color: AppTheme.textSecondary)),
           Text('Entrada ${reading.downMbps.toStringAsFixed(2)} Mb/s · '
-              'Salida ${reading.upMbps.toStringAsFixed(2)} Mb/s · '
-              'Capacidad ${reading.capacityMbps.toStringAsFixed(0)} Mb/s'),
+              'Salida ${reading.upMbps.toStringAsFixed(2)} Mb/s'
+              '${hasCapacity ? ' · Capacidad ${reading.capacityMbps.toStringAsFixed(0)} Mb/s' : ''}'),
         ] else Text(_errors[device.ip] ?? 'Esperando lectura del equipo',
             style: const TextStyle(color: AppTheme.textSecondary)),
         if (interfaces.isNotEmpty)
