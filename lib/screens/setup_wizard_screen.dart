@@ -373,6 +373,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
           decoration: BoxDecoration(
             color: AppTheme.card,
             borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.divider, width: 0.6),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +404,7 @@ class _SetupWizardScreenState extends State<SetupWizardScreen> {
             decoration: BoxDecoration(
               color: AppTheme.success.withOpacity(0.15),
               shape: BoxShape.circle,
+              boxShadow: AppTheme.glow(AppTheme.success, opacity: 0.3),
             ),
             child: const Icon(Icons.check_circle,
                 color: AppTheme.success, size: 48),
@@ -534,11 +536,7 @@ class _InfoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.divider, width: 0.5),
-      ),
+      decoration: AppTheme.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

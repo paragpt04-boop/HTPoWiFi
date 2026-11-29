@@ -93,19 +93,20 @@ class _RoleScreenState extends State<RoleScreen> {
                   width: 72,
                   height: 72,
                   decoration: BoxDecoration(
-                    color: AppTheme.primary.withOpacity(0.15),
+                    gradient: AppTheme.primaryGradient,
                     borderRadius: BorderRadius.circular(20),
+                    boxShadow: AppTheme.glow(AppTheme.primary, opacity: 0.3),
                   ),
                   child: const Icon(Icons.wifi_tethering,
-                      size: 40, color: AppTheme.primary),
+                      size: 38, color: Colors.black),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 const Text('HTPoWiFi',
                     style: TextStyle(
                         fontSize: 26,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w800,
                         color: AppTheme.textPrimary,
-                        letterSpacing: 1.4)),
+                        letterSpacing: 1.2)),
                 const SizedBox(height: 4),
                 // Router info
                 Text(router.config?.host ?? '',
@@ -170,12 +171,7 @@ class _RoleScreenState extends State<RoleScreen> {
                   // PIN input
                   Container(
                     padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: AppTheme.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border:
-                          Border.all(color: AppTheme.divider, width: 0.5),
-                    ),
+                    decoration: AppTheme.cardDecoration(),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -378,6 +374,7 @@ class _RoleButton extends StatelessWidget {
             color: color.withOpacity(0.08),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: color.withOpacity(0.3)),
+            boxShadow: AppTheme.glow(color, opacity: 0.08),
           ),
           child: Row(
             children: [

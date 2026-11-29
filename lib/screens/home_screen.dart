@@ -129,10 +129,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.wifi_tethering, color: AppTheme.primary, size: 22),
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                gradient: AppTheme.primaryGradient,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.wifi_tethering,
+                  color: Colors.black, size: 16),
+            ),
             const SizedBox(width: 8),
             const Text('HTPoWiFi',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
             if (isVendor) ...[
               const SizedBox(width: 8),
               Container(
@@ -160,8 +168,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               padding: EdgeInsets.symmetric(
                   horizontal: compact ? 6 : 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppTheme.success.withOpacity(0.15),
+                color: AppTheme.success.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppTheme.success.withOpacity(0.3)),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
