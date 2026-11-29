@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../models/hotspot_user.dart';
 import '../providers/router_provider.dart';
 import '../providers/accounting_provider.dart';
@@ -575,6 +576,35 @@ class _UsersTabState extends State<UsersTab> {
                 onCopy: u.password.isEmpty
                     ? null
                     : () => _copy(u.password, 'Contraseña')),
+            OutlinedButton.icon(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (BuildContext dialog) => AlertDialog(
+                  title: Text('QR de ${u.name}'),
+                  content: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
+                    Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.all(12),
+                      child: QrImageView(
+                        data: 'Usuario: ${u.name}\nClave: ${u.password}',
+                        version: QrVersions.auto,
+                        size: 220,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SelectableText('Usuario: ${u.name}\nClave: ${u.password}',
+                        textAlign: TextAlign.center),
+                  ]),
+                  actions: <Widget>[
+                    TextButton(onPressed: () => Navigator.pop(dialog),
+                        child: const Text('Cerrar')),
+                  ],
+                ),
+              ),
+              icon: const Icon(Icons.qr_code),
+              label: const Text('Ver código QR'),
+            ),
             _detailRow(
                 'Tiempo comprado',
                 u.hasLimit
@@ -964,11 +994,10 @@ class _UsersTabState extends State<UsersTab> {
                     ),
                 ],
                 if (!_selecting)
-                  IconButton(
-                    tooltip: 'Seleccionar usuarios',
-                    icon: const Icon(Icons.checklist_rounded,
-                        color: AppTheme.textSecondary, size: 20),
+                  TextButton.icon(
                     onPressed: () => setState(() => _selecting = true),
+                    icon: const Icon(Icons.checklist_rounded, size: 18),
+                    label: const Text('Seleccionar'),
                   ),
                 IconButton(
                   icon: const Icon(Icons.refresh,

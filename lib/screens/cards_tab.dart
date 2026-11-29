@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../models/hotspot_user.dart';
 import '../providers/router_provider.dart';
 import '../services/mikrotik_api.dart';
@@ -326,6 +327,47 @@ class _CardTile extends StatelessWidget {
 
   const _CardTile({required this.card, required this.index});
 
+  void _showQr(BuildContext context) {
+    final String data = 'Usuario: ${card.name}\nClave: ${card.password}';
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text('QR de ${card.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              child: QrImageView(
+                data: data,
+                version: QrVersions.auto,
+                size: 220,
+                backgroundColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SelectableText('Usuario: ${card.name}\nClave: ${card.password}',
+                textAlign: TextAlign.center),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: data));
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Copiar datos'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -368,6 +410,11 @@ class _CardTile extends StatelessWidget {
                         color: AppTheme.textSecondary, fontSize: 12)),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Ver código QR',
+            icon: const Icon(Icons.qr_code, color: AppTheme.primary, size: 22),
+            onPressed: () => _showQr(context),
           ),
           IconButton(
             icon: const Icon(Icons.copy, color: AppTheme.textSecondary, size: 18),

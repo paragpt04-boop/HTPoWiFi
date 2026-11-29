@@ -4,6 +4,7 @@ import '../providers/router_provider.dart';
 import '../services/mikrotik_api.dart';
 import '../utils/app_theme.dart';
 import 'users_tab.dart' show UserFilter;
+import 'ap_monitor_screen.dart';
 
 class DashboardTab extends StatefulWidget {
   /// Callback para navegar a otra pestaña del HomeScreen.
@@ -69,6 +70,13 @@ class _DashboardTabState extends State<DashboardTab> {
         children: [
           // Router info card
           _buildRouterInfoCard(),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => const ApMonitorScreen())),
+            icon: const Icon(Icons.router_outlined),
+            label: const Text('Ver equipos Wi-Fi por IP'),
+          ),
           const SizedBox(height: 16),
           // Stats grid — cada tile es navegable
           Row(
