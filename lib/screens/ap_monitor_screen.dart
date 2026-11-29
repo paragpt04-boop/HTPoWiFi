@@ -24,6 +24,8 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
   final Map<String, List<ApInterface>> _interfaces = <String, List<ApInterface>>{};
   final Map<String, ApReading> _readings = <String, ApReading>{};
   final Map<String, String> _errors = <String, String>{};
+  final Map<String, DateTime> _lastRead = <String, DateTime>{};
+  final Map<String, List<ApReading>> _samples = <String, List<ApReading>>{};
   bool _busy = false;
   String? _storageKey;
   Timer? _refreshTimer;
@@ -76,76 +78,112 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
   Future<void> _refresh() async {
     if (!mounted || _busy) return;
     setState(() => _busy = true);
-    for (final _ApDevice device in _devices) {
-      try {
-        final List<ApInterface> found =
-            await _monitor.interfaces(device.ip, device.community);
-        final ApInterface chosen = found.firstWhere(
-            (ApInterface item) => item.index == device.interfaceIndex,
-            orElse: () => found.firstWhere(
-                (ApInterface item) =>
-                    !item.name.toLowerCase().contains('loopback'),
-                orElse: () => found.first));
-        if (!mounted) return;
-        setState(() {
-          _interfaces[device.ip] = found;
-          device.interfaceIndex = chosen.index;
-        });
-        final ApReading reading =
-            await _monitor.reading(device.ip, device.community, chosen);
-        if (!mounted) return;
-        setState(() {
-          _readings[device.ip] = reading;
-          _errors.remove(device.ip);
-        });
-      } catch (error) {
-        if (!mounted) return;
-        setState(() {
-          _readings.remove(device.ip);
-          _errors[device.ip] = 'Sin lectura SNMP: $error';
-        });
-      }
+    final devices = List<_ApDevice>.from(_devices);
+    // Las consultas independientes no deben bloquearse unas a otras.
+    for (int start = 0; start < devices.length; start += 4) {
+      await Future.wait(devices.skip(start).take(4).map(_refreshDevice));
     }
     await _save();
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _refreshDevice(_ApDevice device) async {
+    try {
+      final List<ApInterface> found = _interfaces[device.ip] ??
+          await _monitor.interfaces(device.ip, device.community);
+      final ApInterface chosen = found.firstWhere(
+          (ApInterface item) => item.index == device.interfaceIndex,
+          orElse: () => found.firstWhere(
+              (ApInterface item) => item.name == 'eth0',
+              orElse: () => found.firstWhere(
+                  (ApInterface item) => !item.name.toLowerCase().contains('loopback'),
+                  orElse: () => found.first)));
+      if (!mounted || !_devices.contains(device)) return;
+      setState(() {
+        _interfaces[device.ip] = found;
+        device.interfaceIndex = chosen.index;
+      });
+      final ApReading sample =
+          await _monitor.reading(device.ip, device.community, chosen);
+      if (!mounted || !_devices.contains(device)) return;
+      setState(() {
+        final samples = _samples.putIfAbsent(device.ip, () => <ApReading>[]);
+        samples.add(sample);
+        if (samples.length > 3) samples.removeAt(0);
+        final count = samples.length;
+        _readings[device.ip] = ApReading(sample.interfaceName,
+            samples.fold<double>(0, (sum, item) => sum + item.downMbps) / count,
+            samples.fold<double>(0, (sum, item) => sum + item.upMbps) / count,
+            sample.capacityMbps);
+        _lastRead[device.ip] = DateTime.now();
+        _errors.remove(device.ip);
+      });
+    } catch (_) {
+      if (!mounted || !_devices.contains(device)) return;
+      setState(() {
+        _errors[device.ip] = 'Sin respuesta SNMP; comprueba la conexión y la comunidad.';
+      });
+    }
   }
 
   Future<void> _add() async {
     final name = TextEditingController();
     final ip = TextEditingController();
     final community = TextEditingController(text: 'public');
+    final formKey = GlobalKey<FormState>();
     final bool? add = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialog) => AlertDialog(
         title: const Text('Añadir equipo Wi-Fi'),
         content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
-            TextField(controller: name, decoration: const InputDecoration(labelText: 'Nombre')),
-            TextField(controller: ip, keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'IP del equipo')),
-            TextField(controller: community, obscureText: true,
-                decoration: const InputDecoration(labelText: 'Comunidad SNMP de lectura')),
-          ]),
+          child: SizedBox(width: 320, child: Form(key: formKey,
+            child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              const Text('Los datos se guardan en este teléfono. El equipo debe permitir consultas SNMP desde él.',
+                  style: TextStyle(fontSize: 13)),
+              const SizedBox(height: 16),
+              TextFormField(controller: name, textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Nombre del equipo',
+                      hintText: 'CPE Canal'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Escribe un nombre' : null),
+              const SizedBox(height: 12),
+              TextFormField(controller: ip, keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Dirección IP',
+                      hintText: '192.168.50.210'),
+                  validator: (value) {
+                    final address = value?.trim() ?? '';
+                    if (InternetAddress.tryParse(address)?.type != InternetAddressType.IPv4) {
+                      return 'Introduce una IPv4 válida';
+                    }
+                    if (_devices.any((device) => device.ip == address)) {
+                      return 'Este equipo ya está añadido';
+                    }
+                    return null;
+                  }),
+              const SizedBox(height: 12),
+              TextFormField(controller: community, obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Comunidad SNMP de lectura',
+                      helperText: 'Igual a Get Community del TP-Link'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Escribe la comunidad de lectura' : null),
+            ]))),
         ),
         actions: <Widget>[
           TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Añadir')),
+          TextButton(onPressed: () {
+            if (formKey.currentState!.validate()) Navigator.pop(dialog, true);
+          }, child: const Text('Guardar equipo')),
         ],
       ),
     );
     if (add == true && mounted) {
       final String address = ip.text.trim();
-      if (name.text.trim().isEmpty ||
-          InternetAddress.tryParse(address)?.type != InternetAddressType.IPv4 ||
-          community.text.trim().isEmpty ||
-          _devices.any((_ApDevice d) => d.ip == address)) {
-        _message('Introduce nombre, IP y comunidad válidos; la IP no debe repetirse.');
-      } else {
-        setState(() => _devices.add(_ApDevice(name.text.trim(), address,
-            community.text.trim())));
-        await _save();
-        await _refresh();
-      }
+      setState(() => _devices.add(_ApDevice(name.text.trim(), address,
+          community.text.trim())));
+      await _save();
+      await _refresh();
     }
     name.dispose();
     ip.dispose();
@@ -170,6 +208,8 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
       _readings.remove(device.ip);
       _interfaces.remove(device.ip);
       _errors.remove(device.ip);
+      _samples.remove(device.ip);
+      _lastRead.remove(device.ip);
     });
     await _save();
   }
@@ -180,9 +220,11 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
           IconButton(tooltip: 'Actualizar', onPressed: _busy ? null : _refresh,
               icon: const Icon(Icons.refresh)),
         ]),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: _busy ? null : _add,
-          icon: const Icon(Icons.add), label: const Text('Añadir IP')),
+        bottomNavigationBar: SafeArea(child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: ElevatedButton.icon(onPressed: _busy ? null : _add,
+            icon: const Icon(Icons.add), label: const Text('Añadir equipo')),
+        )),
         body: ListView(padding: const EdgeInsets.all(16), children: <Widget>[
           const Text('Lectura directa por SNMP. Activa SNMP de solo lectura en cada TP-Link. '
               'La barra indica el uso del enlace informado por el equipo; no mide interferencia Wi-Fi.'),
@@ -190,12 +232,13 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
           const SizedBox(height: 12),
           if (_devices.isEmpty) const Text('Añade la IP de tu primer equipo Wi-Fi.'),
           ..._devices.map(_card),
-          const SizedBox(height: 70),
         ]),
       );
 
   Widget _card(_ApDevice device) {
     final ApReading? reading = _readings[device.ip];
+    final DateTime? lastRead = _lastRead[device.ip];
+    final String? error = _errors[device.ip];
     final List<ApInterface> interfaces = _interfaces[device.ip] ?? <ApInterface>[];
     final bool hasCapacity = reading != null && reading.capacityMbps > 0;
     final double fraction = reading?.fraction ?? 0;
@@ -231,6 +274,14 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
               '${hasCapacity ? ' · Capacidad ${reading.capacityMbps.toStringAsFixed(0)} Mb/s' : ''}'),
         ] else Text(_errors[device.ip] ?? 'Esperando lectura del equipo',
             style: const TextStyle(color: AppTheme.textSecondary)),
+        if (lastRead != null) Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(error == null
+              ? 'Lectura ${_age(lastRead)} · promedio de hasta 3 muestras'
+              : 'Última lectura válida ${_age(lastRead)} · $error',
+              style: TextStyle(color: error == null
+                  ? AppTheme.textSecondary : AppTheme.warning, fontSize: 12)),
+        ),
         if (interfaces.isNotEmpty)
           DropdownButton<int>(
             value: device.interfaceIndex,
@@ -239,13 +290,25 @@ class _ApMonitorScreenState extends State<ApMonitorScreen> {
                 value: item.index, child: Text(item.name))).toList(),
             onChanged: (int? index) async {
               if (index == null) return;
-              setState(() => device.interfaceIndex = index);
+              setState(() {
+                device.interfaceIndex = index;
+                _readings.remove(device.ip);
+                _samples.remove(device.ip);
+                _lastRead.remove(device.ip);
+              });
               await _save();
               await _refresh();
             },
           ),
       ]),
     ));
+  }
+
+  String _age(DateTime date) {
+    final elapsed = DateTime.now().difference(date);
+    if (elapsed.inMinutes == 0) return 'hace ${elapsed.inSeconds} s';
+    if (elapsed.inHours == 0) return 'hace ${elapsed.inMinutes} min';
+    return 'hace ${elapsed.inHours} h';
   }
 }
 

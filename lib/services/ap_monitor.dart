@@ -36,7 +36,7 @@ class ApMonitor {
       throw const FormatException('Introduce una dirección IPv4 válida.');
     }
     final Snmp session = await Snmp.createSession(address,
-        community: community, timeout: const Duration(seconds: 3), retries: 0);
+        community: community, timeout: const Duration(seconds: 5), retries: 1);
     try {
       return await action(session);
     } finally {
