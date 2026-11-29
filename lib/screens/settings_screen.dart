@@ -233,13 +233,16 @@ class _InfoTile extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.divider, width: 0.5),
-      ),
+      decoration: AppTheme.cardDecoration(),
       child: Row(children: [
-        Icon(icon, color: AppTheme.textSecondary, size: 20),
+        Container(
+          padding: const EdgeInsets.all(7),
+          decoration: BoxDecoration(
+            color: AppTheme.textSecondary.withOpacity(0.1),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(icon, color: AppTheme.textSecondary, size: 16),
+        ),
         const SizedBox(width: 14),
         Expanded(
           child: Text(label,
@@ -272,13 +275,16 @@ class _ActionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.divider, width: 0.5),
-      ),
+      decoration: AppTheme.cardDecoration(),
       child: ListTile(
-        leading: Icon(icon, color: iconColor, size: 22),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: iconColor.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: iconColor, size: 20),
+        ),
         title: Text(label,
             style: const TextStyle(
                 color: AppTheme.textPrimary, fontSize: 14)),

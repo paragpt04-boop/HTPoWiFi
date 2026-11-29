@@ -84,23 +84,28 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 // Logo
                 Container(
-                  width: 80,
-                  height: 80,
+                  width: 84,
+                  height: 84,
                   decoration: BoxDecoration(
-                    color: AppTheme.primary.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(20),
+                    gradient: AppTheme.primaryGradient,
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: AppTheme.glow(AppTheme.primary, opacity: 0.35),
                   ),
                   child: const Icon(Icons.wifi_tethering,
-                      size: 44, color: AppTheme.primary),
+                      size: 44, color: Colors.black),
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'HTPoWiFi',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                    letterSpacing: 1.5,
+                const SizedBox(height: 18),
+                ShaderMask(
+                  shaderCallback: (bounds) => AppTheme.primaryGradient
+                      .createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height)),
+                  child: const Text(
+                    'HTPoWiFi',
+                    style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: 1.2,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -116,11 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Form card
                 Container(
                   padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppTheme.card,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppTheme.divider, width: 0.5),
-                  ),
+                  decoration: AppTheme.cardDecoration(),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
